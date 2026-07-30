@@ -1,0 +1,78 @@
+# The with-ICA arm of the ablation.
+#
+# This file is configs/minimal.yaml with four `enabled:` flags flipped and
+# nothing else changed. That is the whole point: run both, compare the tensors
+# (or the downstream model), and the question "does ICA help on my data?"
+# becomes a measurement instead of an argument.
+#
+#   eegkit run configs/minimal.yaml        # without
+#   eegkit run configs/ica_ablation.yaml   # with
+#
+# What to expect, stated up front so a surprising result is informative rather
+# than confusing: on a low-density cap (~19 channels) ICA cannot cleanly
+# separate a blink from the frontal EEG that shares its topography, so removing
+# the "blink" component removes some real frontal delta and theta with it. On a
+# 64-channel montage the separation is far better. eegkit warns at runtime when
+# the channel count is low rather than deciding for you.
+#
+# For a reproducible run, do NOT use use_suggested. Fit once, look at
+# `eegkit qc` topographies, and freeze the indices in `exclude:` below. Then
+# every removal is a decision someone made and can defend.
+
+input:
+  path: build/synth.edf
+
+output:
+  path: build/ica_ablation.npz
+
+steps:
+  - name: set_montage
+
+  - name: detect_line_freq
+    candidates: [50.0, 60.0]
+
+  - name: bandpass
+    l_freq: 0.5
+    h_freq: 40.0
+    order: 4
+
+  # Bad channels first: ICA fitted on a dead or hot channel wastes a component
+  # on it, and a hot channel dominates the whitening.
+  - name: detect_bad_channels
+    criteria: [flat, variance, neighbour_correlation, hf_noise]
+    flat_uv: 0.5
+    corr_min: 0.35
+
+  - name: interpolate_bads
+
+  - name: average_reference
+    exclude_bads: true
+
+  - name: resample
+    sfreq: 100.0
+
+  # CAR above dropped the rank by exactly 1. n_components: null uses the
+  # measured numerical rank, so ICA is not asked to invent a component out of
+  # the null direction.
+  - name: ica_fit
+    n_components: null
+    highpass_hz: 1.0            # fit on a high-passed copy, apply to 0.5 Hz data
+    max_iter: 400
+    seed: 0
+
+  - name: ica_classify          # screening heuristic — look, then decide
+    frontal_ratio_min: 2.0
+    kurtosis_min: 5.0
+
+  - name: ica_apply
+    use_suggested: true         # exploration. For a real run, replace with:
+    exclude: []                 #   use_suggested: false
+                                #   exclude: [0, 4]
+
+  - name: epoch
+    length: 4.0
+    overlap: 0.0
+    tail: drop
+
+  - name: zscore_channel
+    scope: record

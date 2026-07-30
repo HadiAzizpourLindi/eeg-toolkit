@@ -1,0 +1,65 @@
+# A published resting-state chain, reproduced exactly.
+#
+#   eegkit run configs/resting_repro.yaml
+#
+# Source pipeline: 20-channel 10-20 wireless cap, linked mastoid at
+# acquisition, 256 Hz, eyes-closed rest, ~5 minutes per subject.
+#
+#   drop POz -> band-pass 0.5-40 Hz -> common average reference
+#            -> resample to 100 Hz -> 3 s non-overlapping epochs
+#            -> per-channel z-score -> subject-level z-score
+#   => (n_epochs, 19, 300)
+#
+# It used neither ICA nor bad-channel removal, on the stated grounds of avoiding
+# distortion. This file reproduces that decision faithfully; ica_ablation.yaml
+# is the same pipeline with those stages switched on, so the difference is a
+# measurement rather than an argument in either direction.
+#
+# Two things this config makes explicit that the source description left open,
+# and which are worth knowing before quoting a reproduction:
+#
+#   * `drop_channels` runs BEFORE the reference, so POz is not in the average.
+#     The other order is defensible and gives slightly different numbers.
+#   * `zscore_channel(scope: record)` followed by `zscore_subject` is close to a
+#     mathematical no-op — the epochs partition the record the first level
+#     already standardised. It stops being one if epochs are dropped in
+#     between, or if the first level is per-epoch. Both are one-word changes
+#     here; `normalize.normalization_effect` measures which you have.
+
+input:
+  path: build/synth.edf
+
+output:
+  path: build/resting_repro.npz
+
+steps:
+  - name: set_montage
+
+  - name: drop_channels       # 20 recorded -> the 19 standard 10-20 sites
+    ch_names: [POz]
+    missing: ignore           # a 19-channel file has already had it removed
+
+  - name: detect_line_freq    # not in the source pipeline; costs nothing and
+    candidates: [50.0, 60.0]  # records what the 40 Hz low-pass is removing
+
+  - name: bandpass
+    l_freq: 0.5
+    h_freq: 40.0
+    order: 4
+
+  - name: average_reference
+    exclude_bads: true
+
+  - name: resample
+    sfreq: 100.0
+
+  - name: epoch               # 3 s x 100 Hz = 300 samples per epoch
+    length: 3.0
+    overlap: 0.0
+    tail: drop
+
+  - name: zscore_channel
+    scope: record
+
+  - name: zscore_subject
+    per_channel: false

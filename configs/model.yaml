@@ -1,0 +1,98 @@
+# Synthetic head model — the generator's only source of numbers.
+#
+# Two blocks: `model:` says what one subject looks like, `cohort:` says how many
+# subjects and of what kind. Nothing is generated that this file did not ask for.
+#
+#   eegkit synth -c configs/model.yaml -o build/cohort/
+#   eegkit synth -c configs/model.yaml -o build/cohort/ --n-subjects 40
+#
+# Every subject is written with a `<subject>.truth.json` recording what was
+# injected — blink times, the true line frequency, the bad-channel labels, the
+# per-channel band powers. Tests assert against those files, so the assertions
+# are physical rather than circular.
+
+model:
+  # A 19-channel 10-20 clinical set. Change this list freely: nothing in eegkit
+  # assumes a channel count, and configs/model_64ch.yaml is the same file with a
+  # longer list.
+  ch_names: [Fp1, Fp2, F7, F3, Fz, F4, F8, T7, C3, Cz, C4, T8,
+             P7, P3, Pz, P4, P8, O1, O2]
+  sfreq: 256.0            # Hz, a common clinical acquisition rate
+  duration_s: 300.0       # 5 minutes of eyes-closed rest
+
+  # 1/f^beta background. beta ~1.4 is typical of resting scalp EEG; the sources
+  # are projected through Gaussian topographies so channels are correlated the
+  # way real EEG is, not independent noise traces.
+  background_beta: 1.4
+  background_uv: 18.0     # RMS across the montage
+  background_sources: 12
+  sensor_noise_uv: 2.0    # independent per channel — amplifier noise
+
+  # Rhythms. `duty` is the fraction of time the rhythm is "on": real alpha comes
+  # in bursts, and a detector that only ever sees a steady tone is not tested.
+  oscillations:
+    - name: alpha
+      fmin: 8.0
+      fmax: 12.0
+      amplitude_uv: 25.0
+      duty: 0.55
+      topography: { center: Oz, sigma: 0.55 }   # posterior dominant rhythm
+    - name: theta
+      fmin: 4.0
+      fmax: 8.0
+      amplitude_uv: 12.0
+      duty: 0.7
+      topography: { center: Fz, sigma: 0.7 }
+    - name: beta
+      fmin: 13.0
+      fmax: 30.0
+      amplitude_uv: 6.0
+      duty: 0.8
+      topography: { center: Cz, sigma: 0.9 }
+
+  blinks:
+    rate_per_min: 14.0
+    amplitude_uv: 120.0     # blinks dwarf the EEG — that is the point
+    width_s: 0.4
+    topography: { center: Fpz, sigma: 0.45 }
+
+  emg:
+    rate_per_min: 4.0
+    duration_s: 0.6
+    amplitude_uv: 30.0
+    fmin: 20.0
+    fmax: 90.0
+    topography: { center: T7, sigma: 0.35 }
+
+  # A list of candidate frequencies means each subject draws one, so this single
+  # cohort deliberately mixes 50 Hz and 60 Hz sites. Detection has to find the
+  # right one per subject; assuming 50 would be wrong for half of them.
+  line:
+    freq: [50.0, 60.0]
+    amplitude_uv: 8.0
+    harmonics: 2
+
+  drift:
+    period_s: 60.0
+    depth: 0.15
+
+  # Deliberately broken channels, named so a test can assert exactly these are
+  # the ones detection finds — no more, no fewer.
+  bad_channels:
+    flat: [P8]
+    hot: { T7: 6.0 }
+    flat_residual_uv: 0.1
+
+cohort:
+  n_subjects: 12
+  seed: 7
+  # Two groups with a known difference: the patient group has 60 % of the
+  # control group's alpha. Any analysis worth its name should recover that.
+  groups:
+    - name: control
+      label: 0
+      n: 6
+    - name: patient
+      label: 1
+      n: 6
+      effects: { alpha: 0.6 }

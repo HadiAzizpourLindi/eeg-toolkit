@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "eegkit"
+version = "0.1.0"
+description = "Minimal, non-destructive EEG preprocessing: filtering, line-noise detection, re-referencing, bad-channel repair, ICA, epoching, and normalization into a deep-learning-ready tensor."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Hadi Azizpour Lindi" }]
+keywords = ["eeg", "electroencephalography", "signal-processing", "preprocessing", "ica", "neuroscience"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = [
+    "numpy>=1.23", "scipy>=1.9", "matplotlib>=3.6", "pandas>=1.5",
+    "pyyaml>=6.0", "click>=8.1",
+]
+
+[project.optional-dependencies]
+mne = ["mne>=1.5"]
+dev = ["pytest>=7.0", "ruff>=0.4", "build>=1.0", "scikit-learn>=1.2"]
+
+[project.scripts]
+eegkit = "eegkit.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eegkit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E741"]  # ambiguous names (l, I) are fine for math indices
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use throwaway lambdas and intentionally-unused locals for clarity.
+"tests/**" = ["E731", "F841"]

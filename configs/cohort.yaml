@@ -1,0 +1,79 @@
+# A directory of subjects -> one tensor plus a manifest.
+#
+#   eegkit synth -c configs/model.yaml -o build/cohort/ --n-subjects 24
+#   eegkit run configs/cohort.yaml
+#
+# The invariant that makes this safe: no stage ever sees more than one subject.
+# Every stage runs against exactly one recording, so cross-subject statistics
+# are impossible to compute and normalisation cannot leak. Subjects are
+# concatenated only after each has been processed to completion.
+
+input:
+  cohort:
+    root: build/cohort          # directory of recordings
+    glob: "*.edf"
+    subject_from: stem          # 'stem' | 'parent' | 'split:<sep>,<index>'
+    labels: build/cohort/labels.csv   # a CSV keyed by 'subject'; joined into
+                                      # the manifest so a split can stratify
+    on_error: skip              # one unreadable file must not kill the rest
+    # How to reconcile subjects with different channel sets. 'raise' is the
+    # default and the right one when you expect them to match: a silent channel
+    # substitution is worse than a failed run. Use 'intersect' to keep the
+    # labels common to everyone, or 'union' to interpolate what each is
+    # missing — both are recorded per subject in subjects.csv.
+    on_mismatch: raise
+
+resume: false                   # reuse per-subject caches; worth far more than
+                                # parallelism when a long run gets interrupted
+
+output:
+  dir: build/cohort_run         # epochs.npy, manifest.csv, subjects.csv,
+                                # config.resolved.yaml, cohort.npz
+  per_subject_dir: build/cohort_cache
+
+steps:
+  - name: set_montage
+
+  - name: detect_line_freq      # per subject: this synthetic cohort deliberately
+    candidates: [50.0, 60.0]    # mixes 50 and 60 Hz, and subjects.csv shows it
+
+  - name: bandpass
+    l_freq: 0.5
+    h_freq: 40.0
+
+  - name: detect_bad_channels   # detection only — safe to leave on, and the
+    criteria: [flat, variance, neighbour_correlation, hf_noise]   # scores go
+    flat_uv: 0.5                # into the QC report either way
+    corr_min: 0.35
+
+  - name: interpolate_bads      # repair before referencing, so a dead channel
+                                # never enters the common average
+
+  - name: average_reference
+    exclude_bads: true
+
+  - name: resample
+    sfreq: 100.0
+
+  - name: epoch
+    length: 3.0
+    overlap: 0.0
+    tail: drop
+
+  # Marked, never dropped: every epoch keeps a row carrying `reject` and
+  # `reject_reason`, so the count is reproducible instead of a footnote, and
+  # you can change your mind without re-running the cohort.
+  #
+  # 150 uV peak-to-peak is the usual figure for filtered resting EEG, but on
+  # THIS synthetic cohort it marks about 44 % of epochs — the generator injects
+  # deliberately large 120 uV blinks at 14 per minute so that ICA has something
+  # unmissable to find, and a 3 s window usually catches one. On the shipped
+  # data 250 uV (13 %) is the more sensible figure. The general point stands:
+  # an absolute amplitude threshold does not transfer between datasets, which
+  # is exactly why marking beats dropping and why this stage reports a rate.
+  - name: reject_epochs
+    ptp_uv: 250.0
+    mode: mark
+
+  - name: zscore_channel
+    scope: record

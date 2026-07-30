@@ -1,0 +1,105 @@
+# The default chain: the least that turns a raw recording into a usable tensor.
+#
+#   eegkit run configs/minimal.yaml
+#
+# Design rule of this file: EVERY aggressive stage is present but `enabled:
+# false`, so an ablation is a diff of flags rather than a different pipeline.
+# Nothing here modifies a sample unless it must.
+#
+# The order is not a matter of taste. Six rules the runner enforces or advises:
+#   1. Notch before resampling  — 256->100 Hz puts Nyquist at 50 Hz, exactly
+#      where European mains sits. After that fold, no filter can remove it.
+#   2. Filter on continuous data — a zero-phase 0.5 Hz Butterworth rings for
+#      longer than an epoch is wide.
+#   3. Interpolate before re-referencing — one dead channel in a common average
+#      contaminates every channel.
+#   4. Re-reference before ICA, and let ICA see the rank loss — CAR drops the
+#      rank by exactly 1.
+#   5. ICA on continuous data, before epoching.
+#   6. Normalise last — every amplitude threshold above needs real microvolts.
+
+input:
+  path: build/synth.edf
+  # subject: sub-001          # defaults to the filename stem
+
+output:
+  path: build/minimal.npz
+
+steps:
+  # -- channels ------------------------------------------------------------
+  - name: set_montage         # resolves 10-20/10-10 labels and their aliases
+                              # positions: my_cap.csv   # for a non-standard cap
+
+  # -- time domain ---------------------------------------------------------
+  - name: crop                # the first seconds are the subject settling
+    enabled: false
+    tmin: 5.0
+
+  - name: detect_line_freq    # measures the mains frequency; changes nothing.
+    candidates: [50.0, 60.0]  # 50 or 60 varies by site, so eegkit measures
+    min_snr_db: 3.0           # rather than assumes. Records None if absent.
+
+  - name: notch               # unnecessary here: the 40 Hz low-pass below is
+    enabled: false            # already well under 50/60 Hz. Enable it if you
+    freq: auto                # keep a wider band. 'auto' reads the measurement
+    harmonics: 2              # above and REFUSES to guess if it found nothing.
+
+  - name: bandpass            # 0.5 Hz kills drift and sweat; 40 Hz kills EMG
+    l_freq: 0.5               # and, incidentally, mains.
+    h_freq: 40.0
+    order: 4
+
+  # -- channel repair ------------------------------------------------------
+  - name: detect_bad_channels # detection only — writes `bads` and a score
+    enabled: false            # table, never a sample. Safe to leave on.
+    criteria: [flat, variance, neighbour_correlation, hf_noise]
+    flat_uv: 0.5
+    z_var: 4.0
+    corr_min: 0.35            # the most reliable single criterion
+
+  - name: interpolate_bads    # repair, never removal: dropping a channel gives
+    enabled: false            # different subjects different channel sets.
+
+  # -- spatial -------------------------------------------------------------
+  - name: average_reference   # CAR. exclude_bads keeps one dead channel from
+    exclude_bads: true        # contaminating the average, and so every channel.
+
+  # -- rate ----------------------------------------------------------------
+  - name: resample            # after the low-pass, so the runner can verify no
+    sfreq: 100.0              # content aliases across the new 50 Hz Nyquist.
+
+  # -- ICA -----------------------------------------------------------------
+  # Off by default. On a ~19-channel cap, components are mixtures rather than
+  # sources: the "blink" component carries real frontal EEG too, and removing
+  # it removes both. See configs/ica_ablation.yaml to measure it on your data.
+  - name: ica_fit
+    enabled: false
+    n_components: null        # null = the numerical rank (CAR costs exactly 1)
+    highpass_hz: 1.0          # fit on a high-passed copy; apply to the 0.5 Hz data
+    seed: 0
+
+  - name: ica_classify        # screening heuristic, not a classifier
+    enabled: false
+
+  - name: ica_apply           # the destructive one. Prefer explicit indices:
+    enabled: false            # fit once, look at the topomaps, freeze them here.
+    exclude: []
+
+  # -- epoching ------------------------------------------------------------
+  # No defaults exist for these two: epoch length sets the frequency resolution
+  # and the tensor shape, so eegkit will not choose it for you. 4 s at 100 Hz
+  # gives 400 samples and a 0.25 Hz resolution — fine for resting-state band
+  # analysis. Non-overlapping keeps the rows independent.
+  - name: epoch
+    length: 4.0
+    overlap: 0.0
+    tail: drop
+
+  - name: reject_epochs       # marks, never deletes: every epoch keeps a row
+    enabled: false            # carrying `reject` and `reject_reason`.
+    ptp_uv: 150.0
+    mode: mark
+
+  # -- normalization -------------------------------------------------------
+  - name: zscore_channel      # per channel, over the whole record: preserves
+    scope: record             # relative amplitude between epochs.
