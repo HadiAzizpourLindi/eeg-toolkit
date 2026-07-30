@@ -157,6 +157,44 @@ def detect_line_freq(
 # -------------------------------------------------------------------- filters
 
 
+def _warn_if_freq_contradicts_measurement(
+    rec: EEGRecording, f0: float, width_hz: float, harmonics: int
+) -> None:
+    """Warn when an explicit notch frequency misses the measured mains.
+
+    The failure this catches: a config that hard-codes ``freq: 50`` runs against
+    a 60 Hz recording, the filter removes nothing, and nothing says so. The
+    measurement is already sitting in ``meta``, so the library holds both
+    numbers --- not comparing them is the only reason the mistake stays silent.
+
+    A warning rather than an error, because notching something other than the
+    mains is legitimate: an MRI gradient, a stimulator, a known equipment
+    artifact. The check only fires when the measured frequency falls outside
+    *every* stop band actually being applied, which is exactly the condition
+    under which the notch cannot do what it was presumably meant to do.
+    """
+    measured = rec.meta.get("line_freq")
+    if not isinstance(measured, dict):
+        return
+    target = measured.get("freq")
+    if target is None:
+        return
+
+    half = width_hz / 2.0
+    if any(abs(target - f0 * k) <= half for k in range(1, int(harmonics) + 1)):
+        return
+
+    snr = measured.get("snr_db")
+    warnings.warn(
+        f"subject {rec.subject!r}: notching {f0:g} Hz, but the mains was measured at "
+        f"{target:g} Hz"
+        + (f" (SNR {snr:.1f} dB)" if isinstance(snr, (int, float)) else "")
+        + f". A {f0:g} Hz notch will remove nothing and the {target:g} Hz hum will remain. "
+        f"Use freq='auto' to follow the measurement, or ignore this if {f0:g} Hz is a "
+        f"different interferer you mean to remove."
+    )
+
+
 def notch(
     rec: EEGRecording,
     freq: Union[float, str] = "auto",
@@ -170,6 +208,11 @@ def notch(
     ``meta`` and **raises if it is missing or ``None``** rather than falling
     back to 50 Hz. That refusal is the point of the stage: a silent wrong guess
     either leaves the hum or removes real signal, and both are invisible later.
+
+    An explicit numeric ``freq`` is still checked against that measurement and
+    **warns when the two disagree** --- hard-coding 50 Hz is what someone does
+    when porting a config between sites, and against a 60 Hz recording the
+    filter then removes nothing at all while reporting success.
 
     A pass-band that already excludes the mains (a 40 Hz low-pass against 50 Hz
     mains, say) makes this stage unnecessary, which is why it is off by default.
@@ -193,6 +236,7 @@ def notch(
         f0 = float(measured["freq"])
     else:
         f0 = float(freq)
+        _warn_if_freq_contradicts_measurement(rec, f0, width_hz, harmonics)
 
     nyq = _nyquist(rec)
     out = rec.data.astype(np.float64)

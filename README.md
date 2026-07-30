@@ -81,6 +81,13 @@ nothing clears the threshold it records `None` and warns — an amplifier with a
 good hardware notch genuinely has no line peak — and `notch(freq="auto")` then
 *raises* rather than falling back to 50 Hz.
 
+An explicit `notch: {freq: 50}` is still checked against that measurement and
+**warns when the two disagree**. Hard-coding 50 Hz is what someone does when
+porting a config between sites; against a 60 Hz recording the filter then
+removes nothing while reporting success, and the library already holds both
+numbers. It stays a warning rather than an error because notching a non-mains
+interferer — an MRI gradient, a stimulator — is legitimate.
+
 **Notch before resample.** Going 256 → 100 Hz puts Nyquist at 50 Hz, exactly
 where European mains sits. After that fold, no filter can remove it. `resample`
 refuses a target rate whose Nyquist falls below the low-pass corner the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy.signal import welch
@@ -116,6 +118,59 @@ def test_notch_auto_refuses_when_nothing_was_found():
         scanned = filters.detect_line_freq(rec)
     with pytest.raises(ValueError, match="Refusing to guess"):
         filters.notch(scanned, freq="auto")
+
+
+def test_explicit_notch_warns_when_it_contradicts_the_measurement():
+    # The silent failure this guards: a config hard-codes 50 Hz, the recording
+    # is 60 Hz, the filter removes nothing, and nothing says so.
+    rec = generate(_model(line=LineRule(freq=60.0, amplitude_uv=10.0)), seed=0)
+    scanned = filters.detect_line_freq(rec, candidates=[50.0, 60.0])
+
+    with pytest.warns(UserWarning, match="notching 50 Hz, but the mains was measured at 60 Hz"):
+        out = filters.notch(scanned, freq=50.0, width_hz=3.0)
+
+    unchanged = _power_at(out, 60.0) / _power_at(scanned, 60.0)
+    assert 10 * np.log10(unchanged) > -1.0, "the warning must describe a real no-op"
+
+
+def test_explicit_notch_is_silent_when_it_agrees():
+    rec = generate(_model(line=LineRule(freq=60.0, amplitude_uv=10.0)), seed=0)
+    scanned = filters.detect_line_freq(rec, candidates=[50.0, 60.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        filters.notch(scanned, freq=60.0, width_hz=3.0)
+    assert not [c for c in caught if "mains was measured" in str(c.message)]
+
+
+def test_explicit_notch_is_silent_within_the_stop_band():
+    # 59.5 Hz with a 3 Hz stop band covers the measured 60 Hz, so the notch
+    # does work and there is nothing to complain about.
+    rec = generate(_model(line=LineRule(freq=60.0, amplitude_uv=10.0)), seed=0)
+    scanned = filters.detect_line_freq(rec, candidates=[50.0, 60.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        filters.notch(scanned, freq=59.5, width_hz=3.0)
+    assert not [c for c in caught if "mains was measured" in str(c.message)]
+
+
+def test_explicit_notch_is_silent_with_no_measurement():
+    # Nothing to contradict, so an explicit frequency must stay usable.
+    rec = generate(_model(line=LineRule(freq=60.0, amplitude_uv=10.0)), seed=0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        filters.notch(rec, freq=50.0, width_hz=3.0)
+    assert not [c for c in caught if "mains was measured" in str(c.message)]
+
+
+def test_a_matching_harmonic_counts_as_agreement():
+    # Notching 30 Hz with 2 harmonics covers 60 Hz, so the measured mains is
+    # genuinely being removed even though the fundamental differs.
+    rec = generate(_model(line=LineRule(freq=60.0, amplitude_uv=10.0)), seed=0)
+    scanned = filters.detect_line_freq(rec, candidates=[50.0, 60.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        filters.notch(scanned, freq=30.0, harmonics=2, width_hz=3.0)
+    assert not [c for c in caught if "mains was measured" in str(c.message)]
 
 
 def test_notch_removes_the_measured_frequency():
