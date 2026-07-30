@@ -326,7 +326,20 @@ Built milestone by milestone:
   rejection table, ICA component topographies ✅
 - **M8** — offline augmentation + subject-wise split helper, both outside the
   pipeline registry on purpose ✅
-- **M9** — packaging and release ✅
+- **M9** — packaging: wheel and sdist build, install clean into a fresh
+  environment, and run end-to-end from the installed package ✅
+
+**Not yet done, and worth knowing before you rely on this:** eegkit has never
+been run on a real EEG recording. Every number in this README was measured on
+the synthetic generator, where the answer is known by construction. That is the
+right way to test the *logic* — it is not evidence that the EDF reader handles
+your amplifier's quirks, that the bad-channel thresholds transfer to your data,
+or that the mains detector copes with a genuinely noisy room. Run it on one of
+your own files and read the QC panel before trusting it on a cohort.
+
+It is also not on PyPI yet: the release workflow is written and waiting for a
+tag, but the project and its trusted publisher still have to be registered on
+pypi.org.
 
 **Deferred:** ICLabel-grade component classification (a trained classifier, not
 reimplementable here — the shipped heuristic is a screening tool and is
