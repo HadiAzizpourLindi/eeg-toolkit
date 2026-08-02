@@ -33,6 +33,11 @@ dependencies = [
 mne = ["mne>=1.5", "pymatreader>=0.0.30"]
 dev = ["pytest>=7.0", "ruff>=0.4", "build>=1.0", "scikit-learn>=1.2"]
 
+[project.urls]
+Homepage = "https://github.com/HadiAzizpourLindi/eeg-toolkit"
+Repository = "https://github.com/HadiAzizpourLindi/eeg-toolkit"
+Issues = "https://github.com/HadiAzizpourLindi/eeg-toolkit/issues"
+
 [project.scripts]
 eegkit = "eegkit.cli:main"
 
