@@ -26,7 +26,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mne = ["mne>=1.5"]
+# pymatreader is not optional in practice: EEGLAB has saved .set files as
+# MATLAB v7.3 (HDF5) for years, and without it MNE silently falls back to
+# scipy.io.loadmat, which cannot read that format at all. Found on the first
+# real recording this library was ever pointed at.
+mne = ["mne>=1.5", "pymatreader>=0.0.30"]
 dev = ["pytest>=7.0", "ruff>=0.4", "build>=1.0", "scikit-learn>=1.2"]
 
 [project.scripts]

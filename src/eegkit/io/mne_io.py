@@ -65,7 +65,19 @@ def read_mne(
         )
 
     reader = getattr(mne.io, reader_name)
-    raw = reader(str(path), preload=True, verbose="ERROR")
+    try:
+        raw = reader(str(path), preload=True, verbose="ERROR")
+    except NotImplementedError as exc:
+        # EEGLAB has written .set files as MATLAB v7.3 (HDF5) for years. Without
+        # pymatreader, MNE falls back to scipy.io.loadmat, which cannot read
+        # that format, and the resulting error names neither the cause nor the
+        # fix. Translate it into one that does.
+        if "v7.3" in str(exc) or "HDF" in str(exc):
+            raise ImportError(
+                f"{path.name} is a MATLAB v7.3 file, which needs pymatreader. "
+                f"Install it with: pip install 'eegkit[mne]' (or pip install pymatreader)"
+            ) from exc
+        raise
     raw.pick("eeg")
     if exclude:
         drop = [c for c in raw.ch_names if c in set(exclude)]

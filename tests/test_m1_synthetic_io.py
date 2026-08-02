@@ -156,6 +156,33 @@ def test_npz_roundtrip_preserves_everything(tmp_path):
     assert back.montage is not None and back.montage.has_all(back.ch_names)
 
 
+def test_mne_extra_declares_pymatreader():
+    """Regression: the first real recording this library saw was unreadable.
+
+    EEGLAB has written .set files as MATLAB v7.3 (HDF5) for years. Without
+    pymatreader, MNE falls back to scipy.io.loadmat, which cannot read that
+    format, so `pip install eegkit[mne]` produced an installation that could not
+    open the most common EEGLAB file. The extra has to carry it.
+    """
+    tomllib = pytest.importorskip("tomllib")  # stdlib from 3.11
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    config = tomllib.loads((root / "pyproject.toml").read_text())
+    extra = config["project"]["optional-dependencies"]["mne"]
+    assert any(dep.startswith("pymatreader") for dep in extra), extra
+
+
+def test_v73_matlab_error_is_translated_into_one_that_names_the_fix():
+    """The raw NotImplementedError names neither the cause nor the remedy."""
+    import inspect
+
+    from eegkit.io import mne_io
+
+    body = inspect.getsource(mne_io.read_mne)
+    assert "v7.3" in body and "pymatreader" in body and "eegkit[mne]" in body
+
+
 def test_npz_read_rejects_the_wrong_container(tmp_path):
     rec = generate(_model(duration=5.0), seed=0)
     path = tmp_path / "r.npz"

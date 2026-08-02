@@ -329,17 +329,42 @@ Built milestone by milestone:
 - **M9** — packaging: wheel and sdist build, install clean into a fresh
   environment, and run end-to-end from the installed package ✅
 
-**Not yet done, and worth knowing before you rely on this:** eegkit has never
-been run on a real EEG recording. Every number in this README was measured on
-the synthetic generator, where the answer is known by construction. That is the
-right way to test the *logic* — it is not evidence that the EDF reader handles
-your amplifier's quirks, that the bad-channel thresholds transfer to your data,
-or that the mains detector copes with a genuinely noisy room. Run it on one of
-your own files and read the QC panel before trusting it on a cohort.
+### Validated on one real recording
 
-It is also not on PyPI yet: the release workflow is written and waiting for a
-tag, but the project and its trusted publisher still have to be registered on
-pypi.org.
+A 20-channel, 256 Hz, 5-minute resting eyes-closed EEGLAB recording. Not a
+cohort, and not a claim of generality — one subject, one site, one amplifier.
+What it established:
+
+- **It found a packaging bug immediately.** EEGLAB has written `.set` files as
+  MATLAB v7.3 (HDF5) for years; without `pymatreader`, MNE silently falls back
+  to `scipy.io.loadmat`, which cannot read that format. `pymatreader` is now
+  part of the `[mne]` extra, and the unhelpful `NotImplementedError` is
+  translated into one that names the fix.
+- **The old 10-20 labels resolved without configuration.** The file uses
+  `T3/T4/T5/T6`; all 20 channels were placed by the built-in montage.
+- **The mains detector was right where a human assumption would have been
+  wrong.** The recording is Iranian-labelled, so 50 Hz is the obvious guess.
+  The data says otherwise: 60 Hz sits 22 dB above its local baseline with the
+  peak at exactly 60.00 Hz, while 50 Hz shows +1.0 dB — nothing. A config that
+  hard-coded 50 Hz would have removed nothing and reported success, which is
+  precisely what `notch`'s mismatch warning now catches.
+- **It surfaced a real data defect nobody asked it to look for.** Several
+  channels clip at exactly ±50.00 µV for 0.05 % of their samples — visible in
+  `eegkit info` as a peak-to-peak of exactly 100.0 µV repeated across channels.
+- **`configs/resting_repro.yaml` reproduced the published shape exactly**:
+  `(100, 19, 300)` after dropping POz, band-passing 0.5–40 Hz, common average
+  reference, resampling to 100 Hz and 3 s non-overlapping epochs.
+- **The physiology came out right**, which is the check no synthetic test can
+  make: a clean 9 Hz alpha peak with posterior dominance (alpha/theta 2.49 at
+  O1 and 1.99 at O2, against 1.66 frontally), and `T6` flagged for
+  high-frequency noise — visibly buzzing in the trace plot.
+
+Still unvalidated: any other amplifier or file format, a full cohort run on
+real data, and whether the bad-channel thresholds transfer beyond this
+recording. Read the QC panel on your own files before trusting a cohort run.
+
+Not on PyPI yet: the release workflow is written and waiting for a tag, but the
+project and its trusted publisher still have to be registered on pypi.org.
 
 **Deferred:** ICLabel-grade component classification (a trained classifier, not
 reimplementable here — the shipped heuristic is a screening tool and is
