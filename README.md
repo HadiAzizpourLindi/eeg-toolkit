@@ -18,24 +18,54 @@ docstrings.
             |
         bandpass ............. zero-phase, on continuous data
             |
-  detect_bad_channels ........ 5 criteria, all scored, none acting alone
+  detect_bad_channels ........ optional. 5 criteria, none acting alone
             |
-    interpolate_bads ......... spherical spline. Repair, never removal.
+    interpolate_bads ......... optional. Spherical spline, never removal
             |
    average_reference ......... CAR, excluding bads from the average
             |
-        resample ............. refuses to alias what you just filtered
+        resample ............. OPTIONAL. Omit it and keep your own rate
             |
-    ica_fit / apply .......... off by default, and the README says why
+    ica_fit / apply .......... optional, off by default, README says why
             |
-          epoch .............. length and overlap are REQUIRED
+          epoch .............. length and overlap are REQUIRED of you
             |
-     reject_epochs ........... marks, never deletes
+     reject_epochs ........... optional. Marks, never deletes
             |
    zscore channel/subject .... last, because thresholds need real microvolts
             |
    (n_epochs, n_channels, n_samples) + a per-epoch manifest
 ```
+
+A fixed *order*, not a fixed *recipe*: most of these stages are optional, and
+every number they take comes from your config.
+
+## Your recording does not need to look like ours
+
+The examples in this README use 256 Hz recordings resampled to 100 Hz with
+3 second epochs, because the worked example reproduces one published study.
+**None of that is a requirement.** No stage has a built-in default for a
+number — `resample(rec, sfreq)`, `bandpass(rec, l_freq, h_freq)` and
+`epoch(rec, length, overlap)` all make you say what you want.
+
+The same chain, varied only by what the config asks for:
+
+| Configuration | Output |
+|---|---|
+| 512 Hz in, **no resample stage at all**, 2 s epochs | `(30, 19, 1024)` @ 512 Hz |
+| 1000 Hz in, **no resample**, 1 s epochs | `(60, 19, 1000)` @ 1000 Hz |
+| 250 Hz in, resample to 125 Hz, 4 s epochs | `(15, 19, 500)` @ 125 Hz |
+| 128 Hz in, **no resample**, 5 s epochs | `(12, 19, 640)` @ 128 Hz |
+| 256 Hz in, resample to 100 Hz, 3 s epochs | `(20, 19, 300)` @ 100 Hz |
+
+Resampling is an ordinary optional stage. Delete it from your config, or set
+`enabled: false`, and the recording keeps its native rate all the way to the
+tensor. The only rate rule eegkit enforces is the anti-alias guard: `resample`
+refuses a target whose Nyquist would fall below a low-pass corner the recording
+still carries, because that damage is silent and unrecoverable.
+
+Channel count is equally free — see [Channel counts are not
+fixed](#channel-counts-are-not-fixed) below.
 
 ## Install
 
@@ -276,9 +306,27 @@ Every stage is `f(data, **params) -> data` over an immutable dataclass. There is
 no processor object and no hidden state, so any stage can be called on its own
 and the pipeline is just function composition.
 
+## Which config should I start from?
+
+| Config | What it is |
+|---|---|
+| `minimal.yaml` | **the starting point.** Copy it and change the numbers to suit your recording |
+| `resting_repro.yaml` | one published study's exact recipe, shipped to show that reproduction is possible. Its 0.5–40 Hz, 100 Hz and 3 s are *that study's* choices, not recommendations |
+| `ica_ablation.yaml` | `minimal.yaml` with the ICA flags flipped, for measuring whether ICA helps on your data |
+| `cohort.yaml` | a directory of subjects into one tensor plus a manifest |
+| `model.yaml` | the synthetic generator — a data source, not a preprocessing pipeline |
+
+Every config is heavily commented, and those comments are the real
+documentation for what each parameter does and why.
+
 ## Stage reference
 
-| Stage | Function | Domain | Default | Modifies samples? |
+The third column says which stages `configs/minimal.yaml` switches on. It is
+**not** a list of what the functions do on their own: no stage has a built-in
+default for a frequency, a sample rate, an epoch length or a threshold. Those
+always come from the config you pass.
+
+| Stage | Function | Domain | In `minimal.yaml` | Modifies samples? |
 |---|---|---|---|---|
 | `set_montage` | `channels.set_montage` | continuous | on | no |
 | `rename_channels` | `channels.rename_channels` | continuous | off | no |
@@ -331,9 +379,10 @@ Built milestone by milestone:
 
 ### Validated on one real recording
 
-A 20-channel, 256 Hz, 5-minute resting eyes-closed EEGLAB recording. Not a
-cohort, and not a claim of generality — one subject, one site, one amplifier.
-What it established:
+A 20-channel, 256 Hz, 5-minute resting eyes-closed EEGLAB recording. Those
+numbers describe the file under test, not anything eegkit expects — it reads
+whatever the recording contains. Not a cohort, and not a claim of generality:
+one subject, one site, one amplifier. What it established:
 
 - **It found a packaging bug immediately.** EEGLAB has written `.set` files as
   MATLAB v7.3 (HDF5) for years; without `pymatreader`, MNE silently falls back
@@ -364,8 +413,8 @@ What it established:
 ### And on a real 58-subject cohort
 
 58 resting eyes-open recordings from the same study, 20 channels at 256 Hz,
-5 minutes each. All 58 processed in 75 seconds on one core, to a
-`(5798, 19, 300)` tensor. What it showed:
+5 minutes each — again, the study's parameters, not eegkit's. All 58 processed
+in 75 seconds on one core, to a `(5798, 19, 300)` tensor. What it showed:
 
 - **The bad-channel pattern is anatomically right, which no synthetic test can
   confirm.** 42 of 58 subjects had none. Of the 27 flags that did fire, 15 were

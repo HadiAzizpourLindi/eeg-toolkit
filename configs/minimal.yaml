@@ -65,8 +65,13 @@ steps:
     exclude_bads: true        # contaminating the average, and so every channel.
 
   # -- rate ----------------------------------------------------------------
-  - name: resample            # after the low-pass, so the runner can verify no
-    sfreq: 100.0              # content aliases across the new 50 Hz Nyquist.
+  # Entirely optional. Delete this stage, or set `enabled: false`, and the
+  # recording keeps its native sampling rate all the way to the tensor. 100 Hz
+  # is not a library default — it is what this example asks for, and it suits a
+  # 0.5-40 Hz band (Nyquist 50 Hz) while making the tensor small. If your band
+  # goes higher, raise this or drop the stage.
+  - name: resample            # placed after the low-pass, so the runner can
+    sfreq: 100.0              # verify nothing aliases across the new Nyquist
 
   # -- ICA -----------------------------------------------------------------
   # Off by default. On a ~19-channel cap, components are mixtures rather than

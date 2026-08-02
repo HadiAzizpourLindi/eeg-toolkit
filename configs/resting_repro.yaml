@@ -1,5 +1,12 @@
 # A published resting-state chain, reproduced exactly.
 #
+# READ THIS FIRST: this file is a REPRODUCTION, not a RECOMMENDATION. Every
+# number in it — 0.5-40 Hz, 100 Hz, 3 s epochs, dropping POz — is a choice that
+# one specific study made about one specific dataset. It is here to show that
+# eegkit can reproduce a published pipeline exactly, and to be diffed against.
+# If you are starting your own analysis, start from configs/minimal.yaml and
+# pick your own numbers; nothing here transfers automatically to your data.
+#
 #   eegkit run configs/resting_repro.yaml
 #
 # Source pipeline: 20-channel 10-20 wireless cap, linked mastoid at
