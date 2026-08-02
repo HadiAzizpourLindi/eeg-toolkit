@@ -23,6 +23,7 @@ each subject is finished.
 
 from __future__ import annotations
 
+import re
 import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -241,7 +242,16 @@ def _read_labels(spec: Optional[Union[str, Path]]) -> Dict[str, Dict[str, Any]]:
 
 
 def _subject_id(path: Path, mode: str) -> str:
-    """Derive a subject identifier from a filename."""
+    """Derive a subject identifier from a filename.
+
+    Modes: ``stem``, ``parent``, ``split:<sep>,<index>``, or
+    ``regex:<pattern>`` where the pattern's first capture group is the
+    identifier. The regex form exists for the common real case where the
+    filename encodes participant *and* session --- ``regex:sub-(\\d+)_``
+    pulls the participant out of
+    ``study_sub-1042_ses-02_20240115_raw`` so that two sessions of
+    one person group together instead of looking like two people.
+    """
     if mode == "stem":
         return path.stem
     if mode == "parent":
@@ -249,7 +259,23 @@ def _subject_id(path: Path, mode: str) -> str:
     if mode.startswith("split:"):
         sep, index = mode[len("split:"):].rsplit(",", 1)
         return path.stem.split(sep)[int(index)]
-    raise ValueError(f"subject_from must be 'stem', 'parent' or 'split:<sep>,<i>'; got {mode!r}")
+    if mode.startswith("regex:"):
+        pattern = mode[len("regex:"):]
+        match = re.search(pattern, path.stem)
+        if match is None:
+            raise ValueError(
+                f"subject_from regex {pattern!r} did not match {path.stem!r}"
+            )
+        return match.group(1) if match.groups() else match.group(0)
+    raise ValueError(
+        f"subject_from must be 'stem', 'parent', 'split:<sep>,<i>' or 'regex:<pattern>'; "
+        f"got {mode!r}"
+    )
+
+
+def _tokens(subject: str) -> List[str]:
+    """Split an identifier on its separators, for the repeat-session check."""
+    return [t for t in re.split(r"[._\-\s]+", str(subject)) if t]
 
 
 # --------------------------------------------------------------- single run
@@ -445,6 +471,60 @@ def run_cohort(cfg: dict, verbose: bool = True) -> EEGEpochs:
 # --------------------------------------------------------------- split helper
 
 
+def _warn_on_repeated_participants(subjects: np.ndarray) -> None:
+    """Warn when distinct subject ids look like sessions of the same person.
+
+    Found on a real cohort: two files named ``..._RSEO_01_...`` and
+    ``..._RSEO_02_...`` shared a participant id but, under the default
+    ``subject_from: stem``, became two different "subjects". A subject-wise
+    split would then cheerfully put one session in train and the other in test
+    --- the exact leak this helper exists to prevent, defeated by a filename.
+
+    The rule: split each id on its separators and flag pairs that agree on
+    every token but one, where the odd token is a short number on both sides.
+    That is what a session counter looks like, and it catches it wherever it
+    sits in the name --- the real case had ``_01`` and ``_02`` in the *middle*,
+    which a trailing-suffix check misses entirely. Two genuinely different
+    participants differ in more than one token (id *and* date *and* time), so
+    they do not trip it.
+
+    It cannot know whether two recordings really are the same person, so it
+    warns and names them rather than merging anything on its own.
+    """
+    unique = sorted(set(subjects))
+    if len(unique) < 2 or len(unique) > 2000:      # O(n^2); skip absurd cohorts
+        return
+
+    tokenised = {s: _tokens(s) for s in unique}
+    pairs: List[Tuple[str, str]] = []
+    for i, a in enumerate(unique):
+        ta = tokenised[a]
+        for b in unique[i + 1:]:
+            tb = tokenised[b]
+            if len(ta) != len(tb):
+                continue
+            differing = [k for k, (x, y) in enumerate(zip(ta, tb)) if x != y]
+            if len(differing) != 1:
+                continue
+            k = differing[0]
+            x, y = ta[k], tb[k]
+            if x.isdigit() and y.isdigit() and len(x) <= 3 and len(y) <= 3:
+                pairs.append((a, b))
+
+    if not pairs:
+        return
+    shown = pairs[:3]
+    detail = "; ".join(f"{a!r} vs {b!r}" for a, b in shown)
+    warnings.warn(
+        f"{len(pairs)} pair(s) of subject ids differ only by a small number, which is what a "
+        f"repeat session of the same person looks like: {detail}"
+        + (" ..." if len(pairs) > len(shown) else "")
+        + ". Splitting on these ids would put one person in both train and test. Re-run the "
+        "cohort with a subject_from that extracts the participant id "
+        "(e.g. subject_from: 'regex:sub-(\\d+)_'), or merge the ids before splitting."
+    )
+
+
 def subject_split(
     manifest: Union[pd.DataFrame, str, Path],
     test_size: float = 0.2,
@@ -466,6 +546,7 @@ def subject_split(
         raise ValueError("manifest needs a 'subject' column to split by subject")
 
     subjects = table["subject"].astype(str).to_numpy()
+    _warn_on_repeated_participants(subjects)
     unique = np.array(sorted(set(subjects)))
     rng = np.random.default_rng(seed)
 

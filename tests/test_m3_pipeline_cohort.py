@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -266,6 +268,53 @@ def test_split_never_puts_one_subject_on_both_sides(tmp_path):
     test_subjects = set(manifest.iloc[test]["subject"])
     assert not (train_subjects & test_subjects), "a subject in both splits leaks"
     assert train_subjects and test_subjects
+
+
+def test_regex_subject_id_extracts_the_participant():
+    from pathlib import Path
+
+    from eegkit.pipeline import _subject_id
+
+    a = Path("STUDY.INIT.100200300_RSEO_01_010203_112233_RawEEG.set")
+    b = Path("STUDY.INIT.100200300_RSEO_02_010203_112233_RawEEG.set")
+    assert _subject_id(a, "stem") != _subject_id(b, "stem"), "the default cannot group them"
+    pattern = r"regex:INIT\.(\d+)_"
+    assert _subject_id(a, pattern) == _subject_id(b, pattern) == "100200300"
+
+
+def test_regex_subject_id_reports_a_pattern_that_does_not_match():
+    from pathlib import Path
+
+    from eegkit.pipeline import _subject_id
+
+    with pytest.raises(ValueError, match="did not match"):
+        _subject_id(Path("sub-001.set"), r"regex:INIT\.(\d+)_")
+
+
+def test_split_warns_when_two_ids_look_like_one_person():
+    # Found on a real cohort: '..._RSEO_01_...' and '..._RSEO_02_...' are two
+    # sessions of one participant, and the session counter sits in the MIDDLE
+    # of the name, where a trailing-suffix check would never see it.
+    manifest = pd.DataFrame({"subject": [
+        "STUDY.INIT.100200300_RSEO_01_010203_112233_RawEEG",
+        "STUDY.INIT.100200300_RSEO_02_010203_112233_RawEEG",
+        "STUDY.INIT.100200400_RSEO_01_040506_223344_RawEEG",
+        "STUDY.INIT.100200500_RSEO_01_070809_334455_RawEEG",
+    ] * 4})
+    with pytest.warns(UserWarning, match="repeat session of the same person"):
+        subject_split(manifest, test_size=0.25, seed=0, stratify_by=None)
+
+
+def test_split_does_not_warn_on_genuinely_different_participants():
+    manifest = pd.DataFrame({"subject": [
+        "STUDY.INIT.100200400_RSEO_01_040506_223344_RawEEG",
+        "STUDY.INIT.100200500_RSEO_01_070809_334455_RawEEG",
+        "STUDY.INIT.100200600_RSEO_01_101112_445566_RawEEG",
+    ] * 4})
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        subject_split(manifest, test_size=0.34, seed=0, stratify_by=None)
+    assert not [c for c in caught if "repeat session" in str(c.message)]
 
 
 def test_split_stratifies_by_subject_label(tmp_path):

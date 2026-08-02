@@ -343,11 +343,13 @@ What it established:
 - **The old 10-20 labels resolved without configuration.** The file uses
   `T3/T4/T5/T6`; all 20 channels were placed by the built-in montage.
 - **The mains detector was right where a human assumption would have been
-  wrong.** The recording is Iranian-labelled, so 50 Hz is the obvious guess.
-  The data says otherwise: 60 Hz sits 22 dB above its local baseline with the
-  peak at exactly 60.00 Hz, while 50 Hz shows +1.0 dB — nothing. A config that
+  wrong.** Everything about the recording's provenance said 50 Hz. The data
+  says otherwise: 60 Hz sits 22 dB above its local baseline with the peak at
+  exactly 60.00 Hz, while 50 Hz shows +1.0 dB — nothing. A config that
   hard-coded 50 Hz would have removed nothing and reported success, which is
-  precisely what `notch`'s mismatch warning now catches.
+  precisely what `notch`'s mismatch warning now catches. This is the whole
+  argument for measuring rather than assuming, and it took one real file to
+  make it.
 - **It surfaced a real data defect nobody asked it to look for.** Several
   channels clip at exactly ±50.00 µV for 0.05 % of their samples — visible in
   `eegkit info` as a peak-to-peak of exactly 100.0 µV repeated across channels.
@@ -359,9 +361,34 @@ What it established:
   O1 and 1.99 at O2, against 1.66 frontally), and `T6` flagged for
   high-frequency noise — visibly buzzing in the trace plot.
 
-Still unvalidated: any other amplifier or file format, a full cohort run on
-real data, and whether the bad-channel thresholds transfer beyond this
-recording. Read the QC panel on your own files before trusting a cohort run.
+### And on a real 58-subject cohort
+
+58 resting eyes-open recordings from the same study, 20 channels at 256 Hz,
+5 minutes each. All 58 processed in 75 seconds on one core, to a
+`(5798, 19, 300)` tensor. What it showed:
+
+- **The bad-channel pattern is anatomically right, which no synthetic test can
+  confirm.** 42 of 58 subjects had none. Of the 27 flags that did fire, 15 were
+  temporal (`T3` 6, `T4` 4, `T5` 3, `T6` 2) — the sites that are hardest to
+  keep in contact — and 5 were frontopolar. That is what real electrode failure
+  looks like, not a uniform scatter.
+- **The mains detector refused where it should.** 45 subjects have a clear
+  60 Hz peak; 13 sit at 1–4 dB and were reported as *not detected* rather than
+  guessed. Spot-checking those 13 confirmed the peak genuinely is not there.
+- **Absolute amplitude thresholds do not transfer, with a number.** At 150 µV
+  peak-to-peak the per-subject rejection rate ranges from 4 % to 95 %, median
+  26 %. This is why rejection marks rather than drops, and why the shipped
+  configs say so.
+- **It caught a leak that would have inflated a model's accuracy.** Two files
+  were sessions 01 and 02 of the *same* participant. Under the default
+  `subject_from: stem` they became two different "subjects", so a subject-wise
+  split would have put one person on both sides. `subject_split` now detects
+  ids that differ only by a small number and warns; `subject_from` gained a
+  `regex:` mode so the participant id can be extracted properly.
+
+Still unvalidated: any other amplifier or file format, and whether these
+bad-channel thresholds transfer to a different study. Read the QC panel on your
+own files before trusting a cohort run.
 
 Not on PyPI yet: the release workflow is written and waiting for a tag, but the
 project and its trusted publisher still have to be registered on pypi.org.

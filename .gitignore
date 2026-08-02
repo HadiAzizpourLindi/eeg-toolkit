@@ -11,3 +11,4 @@ __pycache__/
 *.npy
 *.png
 !docs/**/*.png
+.DS_Store
